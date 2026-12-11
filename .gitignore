@@ -30,3 +30,4 @@ target/
 application-local.yml
 *.pem
 *.key
+.env.prod

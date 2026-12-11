@@ -1,0 +1,65 @@
+# Production stack: Postgres + Spring Boot API + nginx (serves React, proxies /api)
+# Run with:
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: votechain-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: votechain_zero
+      POSTGRES_USER: votechain_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.prod}
+      TZ: Asia/Kolkata
+    # No "ports:" on purpose: the database is reachable only from other containers
+    volumes:
+      - votechain_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U votechain_user -d votechain_zero"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    container_name: votechain-app
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/votechain_zero
+      SPRING_DATASOURCE_USERNAME: votechain_user
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      VOTECHAIN_JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.prod}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:?Set ADMIN_EMAIL in .env.prod}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env.prod}
+      # Email/OTP is no longer used; these only satisfy application.yml placeholders
+      MAIL_USERNAME: unused
+      MAIL_APP_PASSWORD: unused
+      MANAGEMENT_HEALTH_MAIL_ENABLED: "false"
+      # Quieter, safer production behaviour
+      SPRING_JPA_SHOW_SQL: "false"
+      SPRINGDOC_SWAGGER_UI_ENABLED: "false"
+      SPRINGDOC_API_DOCS_ENABLED: "false"
+      TZ: Asia/Kolkata
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+
+  web:
+    build:
+      context: ./frontend
+    container_name: votechain-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-80}:80"
+    depends_on:
+      app:
+        condition: service_healthy
+
+volumes:
+  votechain_pgdata:
