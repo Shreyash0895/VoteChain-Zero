@@ -5,11 +5,26 @@ WORKDIR /build
 # Copy only pom.xml first so dependency downloads are cached
 # until the pom actually changes
 COPY pom.xml .
-RUN mvn -B -q dependency:go-offline
+
+# Maven Central occasionally answers "429 Too Many Requests" to shared CI servers,
+# so downloads are retried with a growing wait. The cache mount keeps downloaded
+# jars between the two Maven steps (and between local builds).
+RUN --mount=type=cache,target=/root/.m2 \
+    for i in 1 2 3 4 5; do \
+      mvn -B -q dependency:go-offline && exit 0; \
+      echo "Maven download failed (attempt $i of 5), retrying..."; \
+      sleep $((i * 20)); \
+    done; exit 1
 
 COPY src ./src
+
 # Tests run in CI (GitHub Actions); skip them here for faster image builds
-RUN mvn -B -q package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 \
+    for i in 1 2 3 4 5; do \
+      mvn -B -q package -DskipTests && exit 0; \
+      echo "Maven build failed (attempt $i of 5), retrying..."; \
+      sleep $((i * 20)); \
+    done; exit 1
 
 # ---------- Stage 2: small runtime image ----------
 FROM eclipse-temurin:21-jre-alpine
