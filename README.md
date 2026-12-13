@@ -4,7 +4,7 @@
 
 A tamper-evident, blockchain-backed voting system. Every vote is a digitally signed transaction mined into a Proof-of-Work chain, so any change to recorded votes is detected automatically, and every voter can independently verify that their vote was counted.
 
-**Stack:** Java 21 · Spring Boot 3.3 · PostgreSQL 16 · Docker Compose · React · Vite · Tailwind CSS · Recharts · WebCrypto (ECDSA) · JUnit 5 · Mockito · GitHub Actions
+**Stack:** Java 21 · Spring Boot 3.3 · PostgreSQL 16 · Docker Compose · React · Vite · Tailwind CSS · Recharts · WebCrypto (ECDSA) · JUnit 5 · Mockito · GitHub Actions · Docker · nginx
 
 ---
 
@@ -96,6 +96,38 @@ Open http://localhost:5173.
 
 ---
 
+## Production-style deployment with Docker
+
+The production stack runs three containers: **PostgreSQL**, the **Spring Boot API**, and **nginx**, which serves the built React app and forwards `/api` to the backend. The browser only talks to one address, so no CORS configuration is needed. The database is not exposed outside the Docker network.
+
+### 1. Create the secrets file
+```
+cp .env.prod.example .env.prod
+openssl rand -base64 48      # use the output as JWT_SECRET
+```
+Edit `.env.prod` and set `POSTGRES_PASSWORD`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `WEB_PORT` (use `8081` to test locally). `.env.prod` is git-ignored; never commit it.
+
+### 2. Build and start
+```
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+```
+Open `http://localhost:8081` (or your `WEB_PORT`) and log in with the admin credentials from `.env.prod`.
+
+### 3. Useful commands
+```
+docker compose -f docker-compose.prod.yml ps          # service status
+docker compose -f docker-compose.prod.yml logs app    # backend logs
+docker compose -f docker-compose.prod.yml down        # stop (keeps data)
+docker compose -f docker-compose.prod.yml down -v     # stop and delete the database
+```
+
+### How the images are built
+- **Backend:** multi-stage build. Maven compiles the JAR, then only the JAR is copied into a small Java 21 JRE image that runs as a non-root user. Maven downloads are retried to survive rate limits.
+- **Frontend:** Node builds the React app, then only the static files are copied into an nginx image.
+- Swagger UI and SQL logging are switched off in the production stack.
+
+---
+
 ## Testing and CI
 
 ### Unit tests
@@ -113,6 +145,7 @@ The suite covers:
 A GitHub Actions workflow (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request:
 1. **Backend:** Java 21 build and the full test suite (`mvn -B verify`)
 2. **Frontend:** `npm ci` and a production build (`npm run build`)
+3. **Docker:** builds the backend and frontend images to make sure they still build
 
 ---
 
@@ -140,5 +173,20 @@ Live counts = confirmed (mined) votes + pending votes. Only admins can see them 
 | Chain | view and verify chain | Authenticated |
 | Chain | `POST /api/elections/{id}/chain/simulate-tamper` | Admin |
 
+---
 
+## Notes
+- A voter's signing key lives in the browser they first voted from. Voting from another browser with the same account is refused.
+- Votes cast before signatures were added have no signature; they are skipped by signature checks.
+- The containers run in the `Asia/Kolkata` timezone so the voting window matches what the UI shows. Change `TZ` in `docker-compose.yml` for another region.
+- Elections flagged as tampered stay flagged; create a new election to test a clean chain.
+- The admin account is created only on the first start with an empty database. Changing `ADMIN_PASSWORD` later does not change an existing admin; reset the database (`down -v`) to re-seed.
+- This is a learning and portfolio project, not a production election system.
 
+## Roadmap
+- Cloud deployment with HTTPS (VPS + Caddy)
+- Automated deployment (CD) on merge to `main`
+- Database migrations (Flyway) instead of `ddl-auto: update`
+- Integration tests against a real PostgreSQL container
+- QR voter slips
+- Audit report PDF export
