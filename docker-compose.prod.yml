@@ -1,6 +1,10 @@
 # Production stack: Postgres + Spring Boot API + nginx (serves React, proxies /api)
-# Run with:
+# Optional HTTPS front door: Caddy (enabled with --profile https)
+#
+# Local test (HTTP):
 #   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+# Server with HTTPS:
+#   docker compose --profile https --env-file .env.prod -f docker-compose.prod.yml up -d --build
 services:
   postgres:
     image: postgres:16-alpine
@@ -56,10 +60,33 @@ services:
     container_name: votechain-web
     restart: unless-stopped
     ports:
-      - "${WEB_PORT:-80}:80"
+      # Local test: leave WEB_BIND/WEB_PORT at their defaults (port 80, all interfaces).
+      # Server with Caddy: WEB_BIND=127.0.0.1 so only Caddy can reach it.
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-80}:80"
     depends_on:
       app:
         condition: service_healthy
 
+  # HTTPS reverse proxy with automatic Let's Encrypt certificates.
+  # Only starts with:  --profile https
+  caddy:
+    image: caddy:2-alpine
+    container_name: votechain-caddy
+    profiles: ["https"]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env.prod (e.g. votechain.duckdns.org)}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+
 volumes:
   votechain_pgdata:
+  caddy_data:
+  caddy_config:
