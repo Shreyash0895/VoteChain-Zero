@@ -1,176 +1,137 @@
 # VoteChain Zero
 
-![CI](https://github.com/<your-username>/<your-repo>/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/Shreyash0895/VoteChain-Zero/actions/workflows/ci.yml/badge.svg)
 
-A tamper-evident, blockchain-backed voting system. Every vote is a digitally signed transaction mined into a Proof-of-Work chain, so any change to recorded votes is detected automatically, and every voter can independently verify that their vote was counted.
+A tamper-evident e-voting system. Every vote is digitally signed in the voter's browser, recorded on a custom blockchain (SHA-256, Merkle trees, Proof-of-Work), and verifiable afterwards with a private receipt, without revealing who voted for whom.
 
-**Stack:** Java 21 · Spring Boot 3.3 · PostgreSQL 16 · Docker Compose · React · Vite · Tailwind CSS · Recharts · WebCrypto (ECDSA) · JUnit 5 · Mockito · GitHub Actions · Docker · nginx
+## Live Demo
 
----
+| | Link |
+|---|---|
+| **Web app** | https://votechain-zero-1.onrender.com |
+| **API** | https://votechain-zero.onrender.com |
+| **API health** | https://votechain-zero.onrender.com/actuator/health |
+| **API docs (Swagger)** | https://votechain-zero.onrender.com/swagger-ui.html |
+| **Source code** | https://github.com/Shreyash0895/VoteChain-Zero |
+
+> The demo runs on Render's free tier. The API sleeps after 15 minutes without traffic, so the first request can take about a minute to wake it. The free database is for demo purposes only and may be reset.
 
 ## Features
 
-### Blockchain engine
-- Custom blockchain written in Java: SHA-256 hashing, Merkle tree per block, Proof-of-Work mining (difficulty 4, 5 votes per block)
-- One independent chain per election, starting from a genesis block
-- Full chain validation: every hash, Merkle root and vote signature is recomputed and cross-checked
-- Background integrity monitor re-validates chains on a schedule
-- Leftover pending votes are mined into a final block when an election closes (manually or automatically)
-- Tamper demo: an admin-only endpoint corrupts a block so the explorer can show "chain compromised"
-
-### Digital signatures
-- Each voter's browser generates an ECDSA P-256 key pair. The private key is stored as a non-extractable key in IndexedDB and never leaves the device
-- The public key is registered once per voter and cannot be replaced
-- Every vote is signed in the browser over `electionId:candidateId`; the server rejects votes with a missing or invalid signature
-- Chain validation re-verifies every signature, so changing a vote's candidate in the database is detected
-
-### Vote receipt verification
-- After voting, the voter gets a receipt hash
-- The verify page returns a Merkle proof (block number, block hash, sibling hashes) and recomputes it in the browser against the on-chain Merkle root
-- Shows signature validity and the signing key's fingerprint
-- The proof never reveals who the voter chose
-
-### Privacy and results
-- Voter anonymity: votes store only a SHA-256 hash of the voter ID, with no link back to the voter record
+**Voting**
+- Voter registration and password login (JWT, stateless)
 - One vote per voter per election, enforced server-side
-- **Live results are admin-only.** While an election is active, vote counts are removed from API responses for non-admin users, so results cannot influence voting
-- **After the election closes, results are public.** The ballot page shows the winner, winning margin, a bar chart and standings
+- Election lifecycle: Draft → Active → Closed, with automatic closing at the end time
+- Candidate profiles with party images
 
-### Elections
-- Lifecycle: Draft → Active → Closed
-- Auto-close when the end time passes (checked on read and by a scheduled monitor)
-- Ballot is disabled until the voting window is open (Scheduled / Open / Closed phases in the UI)
-- Candidates with party name and symbol image (initials fallback)
+**Blockchain integrity**
+- Each election has its own chain, starting from a genesis block
+- Votes are batched into blocks, hashed with SHA-256, linked to the previous block and mined with Proof-of-Work
+- Merkle tree root per block, so any single vote can be proven to be inside it
+- Full chain validation recomputes every hash, Merkle root and signature from scratch
+- Blockchain explorer page and a built-in tamper demo for administrators
 
-### Admin panel
-- Create elections, add candidates, activate and close
-- Live analytics: total, confirmed and pending votes, lead margin, vote share per candidate, stacked bar chart
-- Winner declared once the election is closed and all votes are confirmed (ties and zero-vote cases handled)
-- Blockchain explorer with chain verified / compromised status
+**Cryptographic proof**
+- **Digital signatures:** every vote is signed with ECDSA P-256 in the browser (WebCrypto). The private key is non-extractable and never leaves the device
+- **Verifiable receipts:** after voting, a voter gets a receipt and can check on the `/verify` page that the vote is in a mined block. The Merkle proof is recomputed in the browser and the signature is checked, and the response contains no candidate or voter data
+- Changing a candidate directly in the database breaks the signature and is caught by chain validation
 
-### Security
-- Password-based login with JWT (stateless)
-- Role-based access (ADMIN / VOTER) with method-level security
-- Admin account seeded from environment variables
-- Global exception handler with clean error messages (no stack traces leaked)
-- CORS restricted to the frontend origin
+**Privacy and results**
+- Voters are pseudonymous on the chain, with no link back to their account
+- Live counts are visible to administrators only
+- After an election closes, everyone sees the winner, margin, chart and standings
 
-### UI
-- Custom dark "ledger" design, two-column auth pages, and a responsive layout
+**Engineering**
+- Unit tests (JUnit 5, Mockito, AssertJ) for hashing, Merkle proofs, signatures and chain validation
+- GitHub Actions CI: backend tests, frontend build, Docker image build
+- Production Docker images, Docker Compose stack, optional automatic HTTPS with Caddy
+- Auto-deploy workflow over SSH
 
----
+## Tech Stack
 
-## Getting started
+| Layer | Technology |
+|---|---|
+| Backend | Java 21, Spring Boot 3.3.2 (Web, Data JPA, Security, Validation, Actuator), JWT, Springdoc OpenAPI, Lombok |
+| Database | PostgreSQL 16 |
+| Frontend | React, Vite, Tailwind CSS, Recharts |
+| Crypto | SHA-256, Merkle trees, Proof-of-Work, ECDSA P-256 |
+| DevOps | Docker, Docker Compose, Nginx, Caddy, GitHub Actions, Render |
 
-### Prerequisites
-- Docker Desktop
-- Node.js 18+
+## How the blockchain works
 
-### 1. Configure environment
-Create a `.env` file in the project root (it is git-ignored):
+1. **Genesis:** each election starts with block 0, whose previous hash is 64 zeros.
+2. **Casting a vote:** the browser signs `electionId:candidateId`. The server checks the signature against the voter's registered public key, confirms the voter has not voted, and stores the vote as pending.
+3. **Mining:** when enough votes are pending (default 5), they are grouped into a block. A Merkle root is computed over their transaction hashes. The block is linked to the previous hash, and the nonce is increased until the hash starts with the required number of zeros (default difficulty 4). Leftover votes are mined when the election closes.
+4. **Validation:** every block is rechecked: its hash, its Merkle root, its link to the previous block, and each vote signature. Any edit to the database shows up as a failed check.
+5. **Receipt verification:** the server returns the block and a Merkle proof. The browser recomputes the root itself and compares it.
 
+## Run locally (development)
+
+Requires Docker only.
+
+```bash
+docker-compose up -d
 ```
-ADMIN_EMAIL=admin@votechain.local
-ADMIN_PASSWORD=choose-a-strong-password
-MAIL_USERNAME=
-MAIL_APP_PASSWORD=
-```
 
-### 2. Start the backend and database
-```
-docker-compose up
-```
-The API runs on http://localhost:8080 and Swagger UI is at http://localhost:8080/swagger-ui.html.
+| Service | URL |
+|---|---|
+| Frontend (run separately, see below) | http://localhost:5173 |
+| API health | http://localhost:8080/actuator/health |
+| Swagger UI | http://localhost:8080/swagger-ui.html |
+| pgAdmin | http://localhost:5050 |
 
-### 3. Start the frontend
-```
+Frontend:
+
+```bash
 cd frontend
 npm install
 npm run dev
 ```
-Open http://localhost:5173.
 
-### 4. Log in
-- Admin: the `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`
-- Voters: register from the sign-up page
+If the backend fails to start after you have also run the production stack, reset the local database with `docker-compose down -v`, then `docker-compose up -d`.
 
----
+## Run the production stack with Docker
 
-## Production-style deployment with Docker
-
-The production stack runs three containers: **PostgreSQL**, the **Spring Boot API**, and **nginx**, which serves the built React app and forwards `/api` to the backend. The browser only talks to one address, so no CORS configuration is needed. The database is not exposed outside the Docker network.
-
-### 1. Create the secrets file
-```
-cp .env.prod.example .env.prod
-openssl rand -base64 48      # use the output as JWT_SECRET
-```
-Edit `.env.prod` and set `POSTGRES_PASSWORD`, `JWT_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `WEB_PORT` (use `8081` to test locally). `.env.prod` is git-ignored; never commit it.
-
-### 2. Build and start
-```
+```bash
+cp .env.prod.example .env.prod      # fill in strong secrets
 docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
 ```
-Open `http://localhost:8081` (or your `WEB_PORT`) and log in with the admin credentials from `.env.prod`.
 
-### 3. Useful commands
-```
-docker compose -f docker-compose.prod.yml ps          # service status
-docker compose -f docker-compose.prod.yml logs app    # backend logs
-docker compose -f docker-compose.prod.yml down        # stop (keeps data)
-docker compose -f docker-compose.prod.yml down -v     # stop and delete the database
-```
+The app is then served at `http://localhost:8081`. Add `--profile https` and set `DOMAIN` to get automatic HTTPS through Caddy on a server. HTTPS is required for vote signing outside localhost, because browsers only allow WebCrypto on secure origins.
 
-### How the images are built
-- **Backend:** multi-stage build. Maven compiles the JAR, then only the JAR is copied into a small Java 21 JRE image that runs as a non-root user. Maven downloads are retried to survive rate limits.
-- **Frontend:** Node builds the React app, then only the static files are copied into an nginx image.
-- Swagger UI and SQL logging are switched off in the production stack.
+## Configuration
 
----
+| Variable | Purpose |
+|---|---|
+| `SPRING_DATASOURCE_URL` | JDBC URL, e.g. `jdbc:postgresql://host:5432/dbname` |
+| `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD` | Database credentials |
+| `JWT_SECRET` | Secret used to sign login tokens, long and random |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Administrator account, created on the first start with an empty database |
+| `PORT` | Port the API listens on |
+
+Never commit `.env` or `.env.prod`.
+
+## Deployment
+
+**Render (free tier, used for the live demo)**
+1. **Database:** a Render PostgreSQL instance in the same region as the API.
+2. **API:** a Render Web Service built from the repository's root `Dockerfile`, with the variables above.
+3. **Web app:** a Render Static Site with root directory `frontend`, build command `npm ci && npm run build`, publish directory `dist`, and `NODE_VERSION=22`. Two rewrite rules: `/api/*` to the API's `/api/*`, then `/*` to `/index.html`.
+
+**Your own server (VPS)**
+Use the production Docker Compose stack with the HTTPS profile, and set up the SSH secrets used by the deploy workflow (`SERVER_HOST`, `SERVER_USER`, `SERVER_SSH_KEY`).
 
 ## Testing and CI
 
-### Unit tests
-Run the backend tests with:
+```bash
+mvn test        # backend unit tests
 ```
-mvn test
-```
-The suite covers:
-- **Hashing:** known SHA-256 vectors and the Proof-of-Work difficulty check
-- **Merkle tree:** empty, single and odd leaf counts, order sensitivity, and proofs that verify for every leaf at tree sizes 1 to 17
-- **Signatures:** valid signatures, altered payloads, wrong keys, malformed input, and non-P-256 keys
-- **Blockchain engine** (in-memory fake repositories, no database needed): genesis creation, double-vote prevention, automatic mining at the block threshold, flushing leftover votes on close, chain validation independent of database row order, and detection of tampered blocks, broken hash links, and votes altered after signing
 
-### Continuous integration
-A GitHub Actions workflow (`.github/workflows/ci.yml`) runs on every push to `main` and every pull request:
-1. **Backend:** Java 21 build and the full test suite (`mvn -B verify`)
-2. **Frontend:** `npm ci` and a production build (`npm run build`)
-3. **Docker:** builds the backend and frontend images to make sure they still build
-
----
-
-## How it works
-
-1. **Sign and cast:** the voter's browser signs `electionId:candidateId`. The server verifies the signature against the voter's registered public key, then queues the vote as a transaction tied to an anonymous voter hash.
-2. **Mining:** when 5 votes are pending, they are grouped into a block with a Merkle root and mined with Proof-of-Work, then linked to the previous block's hash.
-3. **Closing:** when an election closes, any remaining pending votes are mined into a final block, and results become public.
-4. **Verification:** the explorer recomputes every hash, Merkle root and signature. Any mismatch flags the chain as compromised. Voters can verify their own vote with a Merkle proof.
-
-Live counts = confirmed (mined) votes + pending votes. Only admins can see them until the election closes.
-
----
-
-## API overview
-
-| Area | Endpoint | Access |
-|---|---|---|
-| Auth | `POST /api/auth/register`, `POST /api/auth/login` | Public |
-| Elections | `GET /api/elections`, `GET /api/elections/{id}` | Authenticated (vote counts: admins always, others only after close) |
-| Elections | `POST /api/elections`, `/{id}/activate`, `/{id}/close` | Admin |
-| Voting | `PUT /api/voters/me/public-key` | Authenticated |
-| Voting | `POST /api/elections/{id}/votes` | Voter (signed) |
-| Receipts | `GET /api/elections/{id}/verify/{receiptHash}` | Authenticated |
-| Chain | view and verify chain | Authenticated |
-| Chain | `POST /api/elections/{id}/chain/simulate-tamper` | Admin |
+Every push runs the CI workflow: backend tests, frontend build, and a Docker image build. A successful run on `main` can trigger the deploy workflow.
 
 
+
+
+## Author
+
+**Shreyash Jokare**: [GitHub](https://github.com/Shreyash0895)
