@@ -9,10 +9,8 @@ A tamper-evident e-voting system. Every vote is digitally signed in the voter's 
 | | Link |
 |---|---|
 | **Web app** | https://votechain-zero-1.onrender.com |
-| **API** | https://votechain-zero.onrender.com |
 | **API health** | https://votechain-zero.onrender.com/actuator/health |
-| **API docs (Swagger)** | https://votechain-zero.onrender.com/swagger-ui.html |
-| **Source code** | https://github.com/Shreyash0895/VoteChain-Zero |
+
 
 > The demo runs on Render's free tier. The API sleeps after 15 minutes without traffic, so the first request can take about a minute to wake it. The free database is for demo purposes only and may be reset.
 
